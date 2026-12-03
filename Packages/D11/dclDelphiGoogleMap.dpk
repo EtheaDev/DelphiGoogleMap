@@ -63,6 +63,7 @@ requires
   DelphiGoogleMap;
 
 contains
-  Vcl.GoogleMapRegister in '..\..\Source\Vcl.GoogleMapRegister.pas';
+  Vcl.GoogleMapRegister in '..\..\Source\Vcl.GoogleMapRegister.pas',
+  Vcl.GoogleMapTestForm in '..\..\Source\Vcl.GoogleMapTestForm.pas' {EdgeGoogleMapTestForm};
 
 end.

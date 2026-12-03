@@ -90,6 +90,9 @@ type
     LoadTableButton: TButton;
     Splitter1: TSplitter;
     CheckBoxDirectionPanel: TCheckBox;
+    LabelWaypoints: TLabel;
+    WaypointsMemo: TMemo;
+    CheckBoxOptimizeWaypoints: TCheckBox;
     Button1: TButton;
     Panel1: TPanel;
     FileEdit: TEdit;
@@ -296,6 +299,8 @@ type
     procedure OnMapClick(ASender: TObject; ALatLng : TLatLng);
     procedure OnMapRightClick(ASender: TObject; ALatLng : TLatLng);
     procedure OnMapZoom(ASender: TObject; AZoom : integer);
+    procedure OnRouteError(ASender: TObject; const AStatus : string);
+    procedure AssignRouteWaypoints;
   public
     { Public declarations }
   end;
@@ -356,6 +361,7 @@ begin
   EdgeGoogleMapViewer.OnMapClick := OnMapClick;
   EdgeGoogleMapViewer.OnMapRightClick := OnMapRightClick;
   EdgeGoogleMapViewer.OnMapZoom := OnMapZoom;
+  EdgeGoogleMapViewer.OnRouteError := OnRouteError;
 end;
 
 procedure TformMain.OnMapClick(ASender : TObject;  ALatLng : TLatLng);
@@ -376,6 +382,17 @@ end;
 procedure TformMain.OnMapZoom(ASender: TObject; AZoom: integer);
 begin
   Zoom.Value := AZoom;
+end;
+
+procedure TformMain.OnRouteError(ASender: TObject; const AStatus: string);
+begin
+  ShowMessage('Route not available: ' + AStatus);
+end;
+
+procedure TformMain.AssignRouteWaypoints;
+begin
+  EdgeGoogleMapViewer.MapWaypoints := WaypointsMemo.Lines;
+  EdgeGoogleMapViewer.MapOptimizeWaypoints := CheckBoxOptimizeWaypoints.Checked;
 end;
 
 procedure TformMain.FormDestroy(Sender: TObject);
@@ -501,6 +518,7 @@ begin
   EdgeGoogleMapViewer.MapShowDirectionsPanel := CheckBoxDirectionPanel.Checked;
   EdgeGoogleMapViewer.MapStartAddress := StartAddressMemo.Lines.Text;
   EdgeGoogleMapViewer.MapDestinationAddress := DestinationAddressMemo.Lines.Text;
+  AssignRouteWaypoints;
   EdgeGoogleMapViewer.RouteByAddresses;
 end;
 
@@ -512,6 +530,7 @@ begin
   EdgeGoogleMapViewer.MapDestinationLatitude := TEdgeGoogleMapViewer.TextToCoord (DestLat.Text);
   EdgeGoogleMapViewer.MapDestinationLongitude := TEdgeGoogleMapViewer.TextToCoord(DestLng.Text);
   EdgeGoogleMapViewer.MapRouteModeId := TGoogleRouteModeId(cbxTravelMode.ItemIndex);
+  AssignRouteWaypoints;
   EdgeGoogleMapViewer.RouteByLocations;
 end;
 

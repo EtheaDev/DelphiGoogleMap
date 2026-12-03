@@ -396,6 +396,38 @@ object formMain: TformMain
         TabOrder = 9
         OnClick = CheckBoxDirectionPanelClick
       end
+      object LabelWaypoints: TLabel
+        Left = 6
+        Top = 153
+        Width = 52
+        Height = 26
+        Caption = 'Waypoints (max 25)'
+        WordWrap = True
+      end
+      object WaypointsMemo: TMemo
+        Left = 77
+        Top = 150
+        Width = 257
+        Height = 51
+        Hint =
+          'One waypoint per line: an address or "lat,lng" (decimal point).' +
+          ' Used by both route buttons'
+        ParentShowHint = False
+        ScrollBars = ssVertical
+        ShowHint = True
+        TabOrder = 10
+      end
+      object CheckBoxOptimizeWaypoints: TCheckBox
+        Left = 340
+        Top = 152
+        Width = 108
+        Height = 17
+        Hint = 'Let Google reorder the waypoints to get the shortest route'
+        Caption = 'Optimize order'
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 11
+      end
     end
     object GroupBoxDrawing: TGroupBox
       Left = 935

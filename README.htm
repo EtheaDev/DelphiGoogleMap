@@ -121,7 +121,7 @@ pre.mermaid{
 <a href="https://developers.google.com/maps/documentation/javascript"><img src="https://img.shields.io/badge/Google%20Maps-JavaScript%20API-4285f4.svg" alt="Google Maps JavaScript API" /></a>
 <a href="https://www.microsoft.com/windows"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d6.svg" alt="Windows 10 and 11" /></a></p>
 <p><strong>TEdgeGoogleMapViewer</strong>: a Delphi “WebView2” Component to View Google Map with integrated Routing and Markers Support</p>
-<h3 id="actual-official-version-211-vcl">Actual official version 2.1.1 (VCL)</h3>
+<h3 id="actual-official-version-220-vcl">Actual official version 2.2.0 (VCL)</h3>
 <table>
 <thead>
 <tr>
@@ -137,10 +137,19 @@ pre.mermaid{
 </tbody>
 </table>
 <h2 id="installation">Installation</h2>
-<p>Run the <a href="https://github.com/EtheaDev/DelphiGoogleMap/releases/latest/download/DelphiGoogleMaps_Setup.exe">Installer</a>: it detects your Delphi versions, installs the sources, builds and installs the packages and adds the source paths.</p>
-<p>Or install the package with <a href="https://delphi.dev/packages/etheadev.delphigooglemap">DPM, the Delphi Package Manager</a> (Delphi 10.4 to 13, Win32 and Win64), which also copies <code>WebView2Loader.dll</code> next to the executable of your project:</p>
+<p>There are three ways to install the component (Delphi 10.4.2 to 13, Win32 and Win64):</p>
+<ol>
+<li>
+<p><strong>Setup</strong>: run the <a href="https://github.com/EtheaDev/DelphiGoogleMap/releases/latest/download/DelphiGoogleMaps_Setup.exe">Installer</a>: it detects your Delphi versions, installs the sources, builds and installs the packages and adds the source paths.</p>
+</li>
+<li>
+<p><strong>DPM</strong>: install the package with <a href="https://delphi.dev/packages/etheadev.delphigooglemap">DPM, the Delphi Package Manager</a>, which also copies <code>WebView2Loader.dll</code> next to the executable of your project:</p>
 <pre style="background-color:#FFFFFF;color:#000000;"><code>dpm install EtheaDev.DelphiGoogleMap &lt;path of your project&gt;.dproj</code></pre>
-<p>Without the installer, open <code>Packages\&lt;Delphi version&gt;\DelphiGoogleMapsPackages.groupproj</code>, build the run-time package, build and install the design-time one and add the <code>Source</code> folder to the Delphi source path.</p>
+</li>
+<li>
+<p><strong>By hand</strong>: open <code>Packages\&lt;Delphi version&gt;\DelphiGoogleMapsPackages.groupproj</code>, build the run-time package, build and install the design-time one and add the <code>Source</code> folder to the Delphi library path. The scripts in <code>Packages</code> (<code>BuildAllPackages.ps1</code>, <code>BuildAllPackagesD13.ps1</code>…) build the packages from a command line: see <a href="Packages/README.md">Packages\README.md</a>.</p>
+</li>
+</ol>
 <p>If you do not use DPM, <code>WebView2Loader.dll</code> (32 or 64 bit) has to be in the same folder as the executable: see <code>Demo\GoogleMaps\Bin\Win32</code> and <code>Win64</code>.</p>
 <h2 id="simple-to-use">Simple to use</h2>
 <p>You need a <a href="https://developers.google.com/maps/documentation/javascript/get-api-key">Google Maps API key</a>. Register it once, then set properties and call methods:</p>
@@ -157,14 +166,33 @@ pre.mermaid{
 <span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>MapShowDirectionsPanel </span><span style="color: #555555; ">:=</span><span> True</span><span style="color: #555555; ">;</span>
 <span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>MapStartAddress </span><span style="color: #555555; ">:=</span><span> </span><span style="color: #A31515; ">'Via Santa Cecilia 4, Carugate, Milano'</span><span style="color: #555555; ">;</span>
 <span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>MapDestinationAddress </span><span style="color: #555555; ">:=</span><span> </span><span style="color: #A31515; ">'Via San Francesco 5, Carugate, Milano'</span><span style="color: #555555; ">;</span>
-<span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>RouteByAddresses</span><span style="color: #555555; ">;</span>
+<span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>RouteByAddresses</span><span style="color: #555555; ">;
+</span>
+<span style="color: #008000; font-style: italic; ">//Route with intermediate stops (addresses or &quot;lat,lng&quot;), in the shortest order</span>
+<span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>MapOptimizeWaypoints </span><span style="color: #555555; ">:=</span><span> True</span><span style="color: #555555; ">;</span>
+<span>EdgeGoogleMapViewer</span><span style="color: #555555; ">.</span><span>RouteByAddresses</span><span style="color: #555555; ">([</span><span style="color: #A31515; ">'Piazza del Duomo, Milano'</span><span style="color: #555555; ">,</span><span> </span><span style="color: #A31515; ">'45.6983, 9.6773'</span><span style="color: #555555; ">]);</span>
 </code></pre>
 </div>
 <p><img src="./Images/RouteWithDirectionPanel.jpg" alt="The demo showing a route with the directions panel" /></p>
 <p>Open <code>Demo\GoogleMaps\GoogleMapsTest.dproj</code> to see every feature at work: markers, circles, polylines and polygons, routing, light and dark maps, map events.</p>
+<h2 id="test-the-map-inside-the-ide">Test the map inside the IDE</h2>
+<p>Right click on the component and choose <strong>“Test Google Map…”</strong> (or double click on it): the map opens with the settings of the component, working inside the IDE. You can change map type, color scheme, zoom, layers and controls, go to an address or a location, calculate a route with waypoints and generate random points around a location (with a route through them). The component on the form is never changed.</p>
+<p><img src="./Images/GoogleMapComponentTest.png" alt="Test Google Map… of the component editor" /></p>
+<p>The test needs your Google Maps API key (the <code>MapAPIKey</code> property, or asked once for the IDE session) and <code>WebView2Loader.dll</code> for the platform of the IDE (x64 in the 64-bit IDE): it is searched in the output folder of the active project, in the folder of the project, in the folders of the library (Setup and DPM); if not found, you can select it once and the path is remembered.</p>
 <h2 id="documentation">Documentation</h2>
 <p>Full documentation, with the Quick Start, every feature explained and the walkthrough of the demo, is on the <a href="https://ethea.it/docs/delphigooglemap/">Project Site</a>.</p>
 <h3 id="release-notes">RELEASE NOTES</h3>
+<p>03 Dec 2026 - Version 2.2.0</p>
+<ul>
+<li>Added waypoints to the routes (issue #11): MapWaypoints property (one address or “lat,lng” per line), new overloads RouteByLocations(array of TLatLng) and RouteByAddresses(array of string), up to 25 waypoints</li>
+<li>Added MapOptimizeWaypoints property: Google reorders the waypoints to get the shortest route</li>
+<li>Added OnRouteError event: a route request failed (e.g. address not found, no route available); before, the error was silent</li>
+<li>RouteByAddresses: the addresses are geocoded by the Google DirectionsService in the same request</li>
+<li>Demo: waypoints and “Optimize order” in the Routing panel</li>
+<li>Added “Test Google Map…” to the component editor (also double click on the component): the map with the settings of the component, working inside the IDE, with a button that generates random points (and a route through them). WebView2Loader.dll is searched in the output folder of the active project, in the folder of the library, or can be selected once</li>
+<li>Added Assign: copies the map settings of another TEdgeGoogleMapViewer</li>
+<li>Setup: WebView2Loader.dll (Win32 and Win64) is installed in Demo\GoogleMaps\Bin</li>
+</ul>
 <p>11 Nov 2026 - Version 2.1.1</p>
 <ul>
 <li>Compatibility with Delphi 13.2</li>

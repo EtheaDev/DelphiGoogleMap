@@ -49,10 +49,14 @@ resourcestring
   ERROR_CANNOT_INITALIZE = 'Error: cannot initilize Google Map Viewer!';
   CHECK_DLL_IN_APP_PATH = 'Check if webview2loader.dll is present in System Path or Application Path';
   ERROR_API_KEY = 'Error: you must put your Google API Key into TEdgeGoogleMapViewer.APIKey property!';
+  ERROR_TOO_MANY_WAYPOINTS = 'Error: a route can have at most %d waypoints (%d requested)';
+  ERROR_TRANSIT_WAYPOINTS = 'Error: waypoints are not supported with the TRANSIT route mode';
 
 const
   DEFAULT_ZOOM_FACTOR = 15;
-  DelphiGoogleMapViewerVersion = '2.1.1';
+  //Google Maps DirectionsService: max intermediate waypoints (origin and destination excluded)
+  MAX_ROUTE_WAYPOINTS = 25;
+  DelphiGoogleMapViewerVersion = '2.2.0';
 
 Type
   EGoogleMapError = Exception;
@@ -107,6 +111,7 @@ Type
   TEdgeGoogleMapViewJavascript = procedure(ASender : TObject; var AJavascript : string) of object;
   TEdgeGoogleMapViewMapClick = procedure(ASender : TObject;  ALatLng : TLatLng) of object;
   TEdgeGoogleMapViewZoomChanged = procedure(ASender : TObject;  AZoom : integer) of object;
+  TEdgeGoogleMapViewRouteError = procedure(ASender : TObject; const AStatus : string) of object;
 
   { TEdgeGoogleMapViewer }
   [ComponentPlatforms(pidWin32 or pidWin64)]
@@ -154,6 +159,9 @@ Type
     FOnMapClick: TEdgeGoogleMapViewMapClick;
     FOnMapRightClick: TEdgeGoogleMapViewMapClick;
     FOnMapZoom: TEdgeGoogleMapViewZoomChanged;
+    FOnRouteError: TEdgeGoogleMapViewRouteError;
+    FMapWaypoints: TStrings;
+    FMapOptimizeWaypoints: boolean;
 
     FMapColorScheme: TGoogleMapColorScheme;
 
@@ -191,8 +199,16 @@ Type
     procedure AssignMapLatLng(var Coords: TLatLng; Latitude, Longitude: double;
       const Description: string);
     procedure SetMapRouteModeId(const Value: TGoogleRouteModeId);
-    procedure CalcRoute(Origin, Destination: TLatLng; RouteMode: TGoogleRouteModeId);
-    procedure RoutebyAddress(StartAddress, DestinationAddress: string; RouteMode: TGoogleRouteModeId);
+    function LatLngToJS(const ALatLng: TLatLng): string;
+    function WaypointToJS(const AWaypoint: string): string;
+    procedure DoCalcRoute(const AOriginJS, ADestinationJS: string;
+      const AWaypointsJS: array of string; RouteMode: TGoogleRouteModeId);
+    procedure RouteByLatLng(const Origin, Destination: TLatLng;
+      const AWaypointsJS: array of string; RouteMode: TGoogleRouteModeId);
+    procedure RouteByAddressText(const StartAddress, DestinationAddress: string;
+      const AWaypointsJS: array of string; RouteMode: TGoogleRouteModeId);
+    function MapWaypointsToJS: TArray<string>;
+    procedure SetMapWaypoints(const Value: TStrings);
     procedure SetDestinationAddress(const Value: string);
     procedure SetStartAddress(const Value: string);
     procedure SetMapLocationDesc(const Value: string);
@@ -250,6 +266,9 @@ Type
     class procedure RegisterUserDataFolder(const ATempFolder: string);
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    //Copies the map settings of another viewer (not the events, not MapVisible):
+    //the map is not updated, assign before showing it
+    procedure Assign(Source: TPersistent); override;
     procedure NavigateToURL(const URL: string);
     procedure ShowPrintUI;
     function DefaultCustomMarkerJSON: string;
@@ -259,8 +278,15 @@ Type
     //Goto Method automatically show Map
     procedure GotoLocation(LatLng: TLatLng; AAddMarker : boolean = true);
     procedure GotoAddress(const Address: string);
-    procedure RouteByLocations;
-    procedure RouteByAddresses;
+    //Route from MapStart/MapDestination, through MapWaypoints (if any)
+    procedure RouteByLocations; overload;
+    //Route from MapStart/MapDestination, through the given waypoints
+    procedure RouteByLocations(const AWaypoints: array of TLatLng); overload;
+    //Route from MapStartAddress/MapDestinationAddress, through MapWaypoints (if any)
+    procedure RouteByAddresses; overload;
+    //Route from MapStartAddress/MapDestinationAddress, through the given waypoints
+    //(each one an address or "lat,lng")
+    procedure RouteByAddresses(const AWaypoints: array of string); overload;
     //Different Show Methods
     procedure ShowMap(AMapCenter: TLatLng; const AAddress: string = ''); overload;
     procedure ShowStreetViewControl(Show: boolean);
@@ -383,6 +409,10 @@ Type
     property MapZoom: integer read FZoom write SetZoom default DEFAULT_ZOOM_FACTOR;
     property MapTypeId: TGoogleMapTypeId read FMapTypeId write SetMapTypeId default mtROADMAP;
     property MapRouteModeId: TGoogleRouteModeId read FMapRouteModeId write SetMapRouteModeId default rmDRIVING;
+    //Intermediate stops of the route, one per line: an address or "lat,lng" (decimal point)
+    property MapWaypoints: TStrings read FMapWaypoints write SetMapWaypoints;
+    //Let Google reorder the waypoints to get the shortest route
+    property MapOptimizeWaypoints: boolean read FMapOptimizeWaypoints write FMapOptimizeWaypoints default false;
     property MapShowTrafficLayer: boolean read FTraffic write SetTraffic default false;
     property MapShowBicyclingLayer: boolean read FBicycling write SetBicycling default false;
     property MapColorScheme: TGoogleMapColorScheme read FMapColorScheme write SetMapColorScheme default csLIGHT;
@@ -396,6 +426,8 @@ Type
     property OnMapClick : TEdgeGoogleMapViewMapClick read FOnMapClick write SetOnMapClick;
     property OnMapRightClick : TEdgeGoogleMapViewMapClick read FOnMapRightClick write SetOnMapRightClick;
     property OnMapZoom : TEdgeGoogleMapViewZoomChanged read FOnMapZoom write SetOnMapZoom;
+    //A route request failed: AStatus is the google.maps.DirectionsStatus (e.g. NOT_FOUND, ZERO_RESULTS)
+    property OnRouteError : TEdgeGoogleMapViewRouteError read FOnRouteError write FOnRouteError;
   end;
 
 implementation
@@ -441,9 +473,45 @@ begin
     FOnCreateWebViewCompleted(Sender, AResult);
 end;
 
+procedure TEdgeGoogleMapViewer.Assign(Source: TPersistent);
+var
+  LSource: TEdgeGoogleMapViewer;
+begin
+  if Source is TEdgeGoogleMapViewer then
+  begin
+    LSource := TEdgeGoogleMapViewer(Source);
+    //Fields, not properties: the setters would send scripts to the map
+    FAddress := LSource.FAddress;
+    FMapCenter := LSource.FMapCenter;
+    FZoom := LSource.FZoom;
+    FMapTypeId := LSource.FMapTypeId;
+    FMapColorScheme := LSource.FMapColorScheme;
+    FPanControl := LSource.FPanControl;
+    FZoomControl := LSource.FZoomControl;
+    FTypeControl := LSource.FTypeControl;
+    FScaleControl := LSource.FScaleControl;
+    FFullScreenControl := LSource.FFullScreenControl;
+    FStreetViewControl := LSource.FStreetViewControl;
+    FOverviewMapControl := LSource.FOverviewMapControl;
+    FTraffic := LSource.FTraffic;
+    FBicycling := LSource.FBicycling;
+    FStartAddress := LSource.FStartAddress;
+    FDestinationAddress := LSource.FDestinationAddress;
+    FMapStart := LSource.FMapStart;
+    FMapDestination := LSource.FMapDestination;
+    FMapRouteModeId := LSource.FMapRouteModeId;
+    FMapShowDirectionsPanel := LSource.FMapShowDirectionsPanel;
+    FMapWaypoints.Assign(LSource.FMapWaypoints);
+    FMapOptimizeWaypoints := LSource.FMapOptimizeWaypoints;
+  end
+  else
+    inherited;
+end;
+
 destructor TEdgeGoogleMapViewer.Destroy;
 begin
   inherited;
+  FMapWaypoints.Free;
 end;
 
 function TEdgeGoogleMapViewer.EmptyLatLng: TLatLng;
@@ -468,10 +536,11 @@ const
   evZoom = 3;
   evDistance = 4;
   evMapReady = 5;
+  evRouteError = 6;
 var
   LJSONValue : TJSONValue;
   LEventValue : TJSONObject;
-  LEvent, LField : string;
+  LEvent, LField, LStatus : string;
   LLatLng : TLatLng;
   LKind : Integer;
 begin
@@ -514,6 +583,11 @@ begin
         begin
           FMapIsBusy := False;
           LKind := evMapReady;
+        end
+        else if SameText(LEvent,'route_error') then
+        begin
+          LStatus := LEventValue.GetValue('status').GetValue<string>;
+          LKind := evRouteError;
         end;
       end;
     except
@@ -536,6 +610,9 @@ begin
     evZoom:
       if Assigned(FOnMapZoom) then
         FOnMapZoom(Self, FZoom);
+    evRouteError:
+      if Assigned(FOnRouteError) then
+        FOnRouteError(Self, LStatus);
   end;
 end;
 
@@ -643,6 +720,7 @@ begin
   FMapShowDirectionsPanel := false;
   FMapColorScheme := csLIGHT;
   FZoom := DEFAULT_ZOOM_FACTOR;
+  FMapWaypoints := TStringList.Create;
 
   //Hook the inherited events (OnNavigationCompleted, OnCreateWebViewCompleted
   //and OnWebMessageReceived are redeclared in this class with own storage, so
@@ -996,15 +1074,28 @@ end;
 function TEdgeGoogleMapViewer.GetJSCalcRoute: string;
 begin
   Result :=
+  //Kept for compatibility with scripts calling it: uses calcRouteEx
   '  function calcRoute(originLat, originLng, destinationLat, destinationLng, travelMode, originDesc, destinationDesc, showDirections) {'+sLineBreak+
-  '   var origin_route = new google.maps.LatLng(originLat,originLng);'+sLineBreak+
-  '   var destination_route = new google.maps.LatLng(destinationLat,destinationLng);'+sLineBreak+
-  '   var request = { origin: origin_route, destination: destination_route, travelMode: google.maps.TravelMode[travelMode] };'+sLineBreak+
+  '   calcRouteEx({lat: originLat, lng: originLng}, {lat: destinationLat, lng: destinationLng}, [], false, travelMode, showDirections);'+sLineBreak+
+  '  }'+sLineBreak+
+  //A route point is an address (string) or a {lat, lng} object
+  '  function routePoint(p) {'+sLineBreak+
+  '   if (typeof p === "string") return p;'+sLineBreak+
+  '   return new google.maps.LatLng(p.lat, p.lng);'+sLineBreak+
+  '  }'+sLineBreak+
+  '  function calcRouteEx(origin, destination, waypoints, optimize, travelMode, showDirections) {'+sLineBreak+
+  '   var request = { origin: routePoint(origin), destination: routePoint(destination), travelMode: google.maps.TravelMode[travelMode] };'+sLineBreak+
+  '   if (waypoints && waypoints.length > 0) {'+sLineBreak+
+  '     request.waypoints = waypoints.map(function(w) { return { location: routePoint(w), stopover: true }; });'+sLineBreak+
+  '     request.optimizeWaypoints = optimize;'+sLineBreak+
+  '   }'+sLineBreak+
   '   directionsService.route(request, function(response, status) {'+sLineBreak+
   '    if (status == google.maps.DirectionsStatus.OK) {'+sLineBreak+
   '      SetMapShowDirectionsPanel(showDirections);'+sLineBreak+
   '      directionsDisplay.setMap(map);'+sLineBreak+
   '      directionsDisplay.setDirections(response);'+sLineBreak+
+  '    } else {'+sLineBreak+
+  '      window.chrome.webview.postMessage(JSON.stringify({"event" : "route_error", "status" : String(status)}));'+sLineBreak+
   '    }'+sLineBreak+
   '   });'+sLineBreak+
   '  }';
@@ -1540,19 +1631,89 @@ begin
 end;
 
 
-procedure TEdgeGoogleMapViewer.RoutebyAddress(StartAddress,
-  DestinationAddress: string; RouteMode: TGoogleRouteModeId);
-var
-  ScriptCommand: String;
+function TEdgeGoogleMapViewer.LatLngToJS(const ALatLng: TLatLng): string;
 begin
+  Result := Format('{lat: %s, lng: %s}',
+    [CoordToText(ALatLng.Latitude), CoordToText(ALatLng.Longitude)]);
+end;
+
+function TEdgeGoogleMapViewer.WaypointToJS(const AWaypoint: string): string;
+var
+  LText: string;
+  LComma: Integer;
+  LLatLng: TLatLng;
+begin
+  //"lat,lng" with decimal point (e.g. "45.4642, 9.19") -> coordinates,
+  //anything else (e.g. "Via Roma 1, Milano") -> address
+  LText := ClearAddressText(AWaypoint);
+  LComma := Pos(',', LText);
+  if (LComma > 0) and
+    TryStrToFloat(Trim(Copy(LText, 1, LComma-1)), LLatLng.Latitude, TFormatSettings.Invariant) and
+    TryStrToFloat(Trim(Copy(LText, LComma+1, MaxInt)), LLatLng.Longitude, TFormatSettings.Invariant) and
+    //"45,4642" (decimal comma) is not a valid point: treated as an address
+    (Abs(LLatLng.Latitude) <= 90) and (Abs(LLatLng.Longitude) <= 180) then
+    Result := LatLngToJS(LLatLng)
+  else
+    Result := JSQuotedStr(LText);
+end;
+
+function TEdgeGoogleMapViewer.MapWaypointsToJS: TArray<string>;
+var
+  LLine: string;
+begin
+  Result := nil;
+  for LLine in FMapWaypoints do
+    if Trim(LLine) <> '' then
+      Result := Result + [WaypointToJS(LLine)];
+end;
+
+procedure TEdgeGoogleMapViewer.DoCalcRoute(const AOriginJS, ADestinationJS: string;
+  const AWaypointsJS: array of string; RouteMode: TGoogleRouteModeId);
+var
+  LWaypoints: string;
+  I: Integer;
+begin
+  //Checked here: Google would only answer with a generic error status
+  if Length(AWaypointsJS) > MAX_ROUTE_WAYPOINTS then
+    raise EGoogleMapError.CreateFmt(ERROR_TOO_MANY_WAYPOINTS,
+      [MAX_ROUTE_WAYPOINTS, Length(AWaypointsJS)]);
+  if (Length(AWaypointsJS) > 0) and (RouteMode = rmTRANSIT) then
+    raise EGoogleMapError.Create(ERROR_TRANSIT_WAYPOINTS);
+
+  LWaypoints := '';
+  for I := 0 to High(AWaypointsJS) do
+  begin
+    if I > 0 then
+      LWaypoints := LWaypoints + ', ';
+    LWaypoints := LWaypoints + AWaypointsJS[I];
+  end;
+
   EnsureMapReady;
-  ScriptCommand := Format('routeByAddress(%s, %s, %s, %s)',[
-    JSQuotedStr(ClearAddressText(StartAddress)),
-    JSQuotedStr(ClearAddressText(DestinationAddress)),
-    JSQuotedStr(AGoogleRouteModeId[RouteMode]),
-    B2S(FMapShowDirectionsPanel)
-    ]);
-  ExecuteScript(ScriptCommand);
+  //No Format here: the arguments may contain '%' (addresses)
+  ExecuteScript('calcRouteEx(' + AOriginJS + ', ' + ADestinationJS +
+    ', [' + LWaypoints + '], ' + B2S(FMapOptimizeWaypoints) +
+    ', ' + JSQuotedStr(AGoogleRouteModeId[RouteMode]) +
+    ', ' + B2S(FMapShowDirectionsPanel) + ')');
+end;
+
+procedure TEdgeGoogleMapViewer.RouteByLatLng(const Origin, Destination: TLatLng;
+  const AWaypointsJS: array of string; RouteMode: TGoogleRouteModeId);
+begin
+  DoCalcRoute(LatLngToJS(Origin), LatLngToJS(Destination), AWaypointsJS, RouteMode);
+end;
+
+procedure TEdgeGoogleMapViewer.RouteByAddressText(const StartAddress,
+  DestinationAddress: string; const AWaypointsJS: array of string;
+  RouteMode: TGoogleRouteModeId);
+begin
+  //The DirectionsService geocodes the addresses by itself
+  DoCalcRoute(JSQuotedStr(ClearAddressText(StartAddress)),
+    JSQuotedStr(ClearAddressText(DestinationAddress)), AWaypointsJS, RouteMode);
+end;
+
+procedure TEdgeGoogleMapViewer.SetMapWaypoints(const Value: TStrings);
+begin
+  FMapWaypoints.Assign(Value);
 end;
 
 procedure TEdgeGoogleMapViewer.SetVisible(const Value: boolean);
@@ -1701,25 +1862,6 @@ begin
   end;
 end;
 
-procedure TEdgeGoogleMapViewer.CalcRoute(Origin, Destination: TLatLng;
-  RouteMode: TGoogleRouteModeId);
-var
-  ScriptCommand: String;
-begin
-  EnsureMapReady;
-  ScriptCommand := Format('calcRoute(%s, %s, %s, %s, %s, %s,%s, %s)',[
-    CoordToText(Origin.Latitude),
-    CoordToText(Origin.Longitude),
-    CoordToText(Destination.Latitude),
-    CoordToText(Destination.Longitude),
-    JSQuotedStr(AGoogleRouteModeId[RouteMode]),
-    JSQuotedStr(CoordToText(Origin.Latitude) + ',' + CoordToText(Origin.Longitude)),
-    JSQuotedStr(CoordToText(Destination.Latitude) + ',' +  CoordToText(Destination.Longitude)),
-    B2S(FMapShowDirectionsPanel)
-    ]);
-  ExecuteScript(ScriptCommand);
-end;
-
 procedure TEdgeGoogleMapViewer.CheckAPIKeyPresent;
 begin
   if FApiKey = '' then
@@ -1769,7 +1911,23 @@ procedure TEdgeGoogleMapViewer.RouteByAddresses;
 begin
   EnsureMapReady;
   if (FStartAddress <> '') and (FDestinationAddress <> '') then
-    RouteByAddress(FStartAddress, FDestinationAddress, FMapRouteModeId);
+    RouteByAddressText(FStartAddress, FDestinationAddress, MapWaypointsToJS, FMapRouteModeId);
+end;
+
+procedure TEdgeGoogleMapViewer.RouteByAddresses(const AWaypoints: array of string);
+var
+  LWaypointsJS: TArray<string>;
+  LWaypoint: string;
+begin
+  EnsureMapReady;
+  if (FStartAddress <> '') and (FDestinationAddress <> '') then
+  begin
+    LWaypointsJS := nil;
+    for LWaypoint in AWaypoints do
+      if Trim(LWaypoint) <> '' then
+        LWaypointsJS := LWaypointsJS + [WaypointToJS(LWaypoint)];
+    RouteByAddressText(FStartAddress, FDestinationAddress, LWaypointsJS, FMapRouteModeId);
+  end;
 end;
 
 procedure TEdgeGoogleMapViewer.RouteByLocations;
@@ -1779,7 +1937,23 @@ begin
   //(Lat = 0 or Lng = 0 alone is a valid point on the Equator or Greenwich)
   if ((FMapStart.Latitude <> 0) or (FMapStart.Longitude <> 0)) and
      ((FMapDestination.Latitude <> 0) or (FMapDestination.Longitude <> 0)) then
-    CalcRoute(FMapStart, FMapDestination, FMapRouteModeId);
+    RouteByLatLng(FMapStart, FMapDestination, MapWaypointsToJS, FMapRouteModeId);
+end;
+
+procedure TEdgeGoogleMapViewer.RouteByLocations(const AWaypoints: array of TLatLng);
+var
+  LWaypointsJS: TArray<string>;
+  I: Integer;
+begin
+  EnsureMapReady;
+  if ((FMapStart.Latitude <> 0) or (FMapStart.Longitude <> 0)) and
+     ((FMapDestination.Latitude <> 0) or (FMapDestination.Longitude <> 0)) then
+  begin
+    SetLength(LWaypointsJS, Length(AWaypoints));
+    for I := 0 to High(AWaypoints) do
+      LWaypointsJS[I] := LatLngToJS(AWaypoints[I]);
+    RouteByLatLng(FMapStart, FMapDestination, LWaypointsJS, FMapRouteModeId);
+  end;
 end;
 
 procedure TEdgeGoogleMapViewer.ShowTraffic(Show: boolean);

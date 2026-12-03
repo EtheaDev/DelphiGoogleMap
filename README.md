@@ -11,7 +11,7 @@
 
 **TEdgeGoogleMapViewer**: a Delphi "WebView2" Component to View Google Map with integrated Routing and Markers Support
 
-### Actual official version 2.1.1 (VCL)
+### Actual official version 2.2.0 (VCL)
 
 | Component | Description |
 | - | - |
@@ -19,15 +19,17 @@
 
 ## Installation
 
-Run the [Installer](https://github.com/EtheaDev/DelphiGoogleMap/releases/latest/download/DelphiGoogleMaps_Setup.exe): it detects your Delphi versions, installs the sources, builds and installs the packages and adds the source paths.
+There are three ways to install the component (Delphi 10.4.2 to 13, Win32 and Win64):
 
-Or install the package with [DPM, the Delphi Package Manager](https://delphi.dev/packages/etheadev.delphigooglemap) (Delphi 10.4 to 13, Win32 and Win64), which also copies `WebView2Loader.dll` next to the executable of your project:
+1. **Setup**: run the [Installer](https://github.com/EtheaDev/DelphiGoogleMap/releases/latest/download/DelphiGoogleMaps_Setup.exe): it detects your Delphi versions, installs the sources, builds and installs the packages and adds the source paths.
 
-```
-dpm install EtheaDev.DelphiGoogleMap <path of your project>.dproj
-```
+2. **DPM**: install the package with [DPM, the Delphi Package Manager](https://delphi.dev/packages/etheadev.delphigooglemap), which also copies `WebView2Loader.dll` next to the executable of your project:
 
-Without the installer, open `Packages\<Delphi version>\DelphiGoogleMapsPackages.groupproj`, build the run-time package, build and install the design-time one and add the `Source` folder to the Delphi source path.
+   ```
+   dpm install EtheaDev.DelphiGoogleMap <path of your project>.dproj
+   ```
+
+3. **By hand**: open `Packages\<Delphi version>\DelphiGoogleMapsPackages.groupproj`, build the run-time package, build and install the design-time one and add the `Source` folder to the Delphi library path. The scripts in `Packages` (`BuildAllPackages.ps1`, `BuildAllPackagesD13.ps1`...) build the packages from a command line: see [Packages\README.md](Packages/README.md).
 
 If you do not use DPM, `WebView2Loader.dll` (32 or 64 bit) has to be in the same folder as the executable: see `Demo\GoogleMaps\Bin\Win32` and `Win64`.
 
@@ -49,17 +51,39 @@ EdgeGoogleMapViewer.MapShowDirectionsPanel := True;
 EdgeGoogleMapViewer.MapStartAddress := 'Via Santa Cecilia 4, Carugate, Milano';
 EdgeGoogleMapViewer.MapDestinationAddress := 'Via San Francesco 5, Carugate, Milano';
 EdgeGoogleMapViewer.RouteByAddresses;
+
+//Route with intermediate stops (addresses or "lat,lng"), in the shortest order
+EdgeGoogleMapViewer.MapOptimizeWaypoints := True;
+EdgeGoogleMapViewer.RouteByAddresses(['Piazza del Duomo, Milano', '45.6983, 9.6773']);
 ```
 
 ![The demo showing a route with the directions panel](./Images/RouteWithDirectionPanel.jpg)
 
 Open `Demo\GoogleMaps\GoogleMapsTest.dproj` to see every feature at work: markers, circles, polylines and polygons, routing, light and dark maps, map events.
 
+## Test the map inside the IDE
+
+Right click on the component and choose **"Test Google Map..."** (or double click on it): the map opens with the settings of the component, working inside the IDE. You can change map type, color scheme, zoom, layers and controls, go to an address or a location, calculate a route with waypoints and generate random points around a location (with a route through them). The component on the form is never changed.
+
+![Test Google Map... of the component editor](./Images/GoogleMapComponentTest.png)
+
+The test needs your Google Maps API key (the `MapAPIKey` property, or asked once for the IDE session) and `WebView2Loader.dll` for the platform of the IDE (x64 in the 64-bit IDE): it is searched in the output folder of the active project, in the folder of the project, in the folders of the library (Setup and DPM); if not found, you can select it once and the path is remembered.
+
 ## Documentation
 
 Full documentation, with the Quick Start, every feature explained and the walkthrough of the demo, is on the [Project Site](https://ethea.it/docs/delphigooglemap/).
 
 ### RELEASE NOTES
+03 Dec 2026 - Version 2.2.0
+- Added waypoints to the routes (issue #11): MapWaypoints property (one address or "lat,lng" per line), new overloads RouteByLocations(array of TLatLng) and RouteByAddresses(array of string), up to 25 waypoints
+- Added MapOptimizeWaypoints property: Google reorders the waypoints to get the shortest route
+- Added OnRouteError event: a route request failed (e.g. address not found, no route available); before, the error was silent
+- RouteByAddresses: the addresses are geocoded by the Google DirectionsService in the same request
+- Demo: waypoints and "Optimize order" in the Routing panel
+- Added "Test Google Map..." to the component editor (also double click on the component): the map with the settings of the component, working inside the IDE, with a button that generates random points (and a route through them). WebView2Loader.dll is searched in the output folder of the active project, in the folder of the library, or can be selected once
+- Added Assign: copies the map settings of another TEdgeGoogleMapViewer
+- Setup: WebView2Loader.dll (Win32 and Win64) is installed in Demo\GoogleMaps\Bin
+
 11 Nov 2026 - Version 2.1.1
 - Compatibility with Delphi 13.2
 

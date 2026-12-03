@@ -54,6 +54,7 @@ implementation
 
 uses
   Vcl.GoogleMap
+  , Vcl.GoogleMapTestForm
   , BrandingAPI
   , System.SysUtils
   , System.StrUtils
@@ -176,11 +177,9 @@ end;
 procedure TEdgeGoogleMapCompEditor.ExecuteVerb(Index: Integer);
 begin
   inherited;
-  if Index = 0 then
-  begin
-    ShellExecute(0, 'open',
-      PChar('https://github.com/EtheaDev/DelphiGoogleMap'), nil, nil,
-      SW_SHOWNORMAL)
+  case Index of
+    0: TEdgeGoogleMapTestForm.Execute(Component as TEdgeGoogleMapViewer);
+    1: ShellExecute(0, 'open', PChar(Component_Docs_URL), nil, nil, SW_SHOWNORMAL);
   end;
 end;
 
@@ -188,13 +187,14 @@ function TEdgeGoogleMapCompEditor.GetVerb(Index: Integer): string;
 begin
   Result := '';
   case Index of
-    0: Result := Format('Ver. %s - (c) Ethea S.r.l. - show help...',[DelphiGoogleMapViewerVersion]);
+    0: Result := 'Test Google Map...';
+    1: Result := Format('Ver. %s - (c) Ethea S.r.l. - show help...',[DelphiGoogleMapViewerVersion]);
   end;
 end;
 
 function TEdgeGoogleMapCompEditor.GetVerbCount: Integer;
 begin
-  Result := 1;
+  Result := 2;
 end;
 
 procedure Register;

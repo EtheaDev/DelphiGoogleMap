@@ -10,10 +10,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Packages live in `Packages/D10_4`, `D11`, `D12`, `D13` (one folder per Delphi version). Each contains:
 - `DelphiGoogleMap.dpk` — runtime package
-- `dclDelphiGoogleMap.dpk` — design-time package
+- `dclDelphiGoogleMap.dpk` — design-time package (`Vcl.GoogleMapRegister`, `Vcl.GoogleMapTestForm`)
 - `DelphiGoogleMapsPackages.groupproj` — group project to build both
 
 **To build manually:** Open the group project for your Delphi version, build the runtime package first, then build+install the design-time package. Add the `Source` folder to Delphi's library path.
+
+**From the command line** (`Packages/*.ps1`, MSBuild + rsvars.bat, RAD Studio under `C:\BDS\Studio`): `BuildAllPackages.ps1` (all installed versions, runtime then design-time, Win32+Win64; dcl Win64 only D12/D13; summary table), `BuildAllPackagesD10.4|D11|D12|D13.ps1`, `BuildPackages.ps1` (one project). A BPL loaded by an open IDE fails with F2039. Install methods documented: Setup, DPM, by hand (`Packages/README.md`).
 
 **Automated installer:** Run `Setup/BuildSetup.bat` to build the Inno Setup installer (`Setup/Setup.iss`).
 
@@ -22,7 +24,12 @@ Packages live in `Packages/D10_4`, `D11`, `D12`, `D13` (one folder per Delphi ve
 ### Source Files
 
 - **`Source/Vcl.GoogleMap.pas`** — The whole runtime component. `TEdgeGoogleMapViewer` inherits from `TCustomEdgeBrowser`, generates the full HTML page (header, style, inline JavaScript, body) as Pascal strings and loads it with `NavigateToString`. All map features (navigation, routing, overlays, events) are here.
-- **`Source/Vcl.GoogleMapRegister.pas`** — Design-time registration: component editor, splash screen, about box, palette registration under "Ethea" category. Includes `Packages/DelphiGoogleMapsSplash.res` (splash/about bitmaps loaded as RCDATA).
+- **`Source/Vcl.GoogleMapRegister.pas`** — Design-time registration: component editor (verbs "Test Google Map..." and help), splash screen, about box, palette registration under "Ethea" category. Includes `Packages/DelphiGoogleMapsSplash.res` (splash/about bitmaps loaded as RCDATA).
+- **`Source/Vcl.GoogleMapTestForm.pas/.dfm`** — Design-time only (dcl package): "Test Google Map..." of the component editor, a working map inside the IDE (like the demo, plus random points). How WebView2 runs in the IDE:
+  - `WebView2Loader.dll` is never next to bds.exe: `EnsureWebView2Loader` loads it **by full path** before the browser is created; `Vcl.Edge`/`Winapi.EdgeUtils` load it lazily by base name (`LoadLibrary('WebView2Loader.dll')`, retried until it succeeds, all versions 10.4-13) and get the module already in the process. Search order: already loaded/PATH, path saved in the IDE registry (`<IDE key>\DelphiGoogleMap`, chosen once with a dialog), output folder of the active project (with the platform of the IDE: x64 dll in the 64-bit IDE), project folder, `$(GOOGLEMAPSDIR)\Demo\GoogleMaps\Bin\<platform>` (Setup), folders above the dcl bpl (`Redist\WebView2\x86|x64` of DPM, `Demo\GoogleMaps\Bin`).
+  - The user data folder is `%LOCALAPPDATA%\Ethea\DelphiGoogleMap\IDE\WebView2` (the default would be next to bds.exe).
+  - The component on the form (csDesigning) is never shown nor changed: the test runs a copy (`Assign`, fields only, no events). The API key typed in the test lives in a unit variable for the IDE session; the class var is restored afterwards, otherwise `MapAPIKey` would be saved in the DFM of every form.
+  - The map is shown after the form has a window (`WM_SHOW_TEST_MAP` posted from OnShow); the IDE theme is applied with `IOTAIDEThemingServices`.
 
 ### Runtime vs Design-time Split
 
@@ -49,7 +56,7 @@ The runtime package (`DelphiGoogleMap.bpl`) contains `Vcl.GoogleMap.pas` and is 
 
 - **Navigation GroupBox**: Address-based navigation (`GotoAddress`) and coordinate-based navigation (`GotoLocation`). Uses `TEdgeGoogleMapViewer.TextToCoord` / `CoordToText` class methods for locale-safe coordinate parsing.
 
-- **Routing GroupBox**: Two modes — route by lat/lng coordinates (`RouteByLocations`) and route by addresses (`RouteByAddresses`). Travel mode selector (`TGoogleRouteModeId`) and optional directions panel (`MapShowDirectionsPanel`).
+- **Routing GroupBox**: Two modes — route by lat/lng coordinates (`RouteByLocations`) and route by addresses (`RouteByAddresses`). Travel mode selector (`TGoogleRouteModeId`), optional directions panel (`MapShowDirectionsPanel`), waypoints memo (`MapWaypoints`) and "Optimize order" (`MapOptimizeWaypoints`); route errors shown by `OnRouteError`.
 
 - **Drawing section (`PCDrawing` TPageControl)** with tabs for each overlay type:
   - **Markers tab**: Add markers with lat/lng, description, label, animation (`TGoogleMarkerAnimationId`), optional info window, and optional custom JSON (`DefaultCustomMarkerJSON` provides the template). "By Address" sub-tab for geocoding-based marker placement (`PutMarkerByAddress`). Show/Hide/Clear markers.
@@ -112,7 +119,11 @@ Synchronization and events:
   clears it. Methods that may need to show the map first (`Put*`, routing, `ComputeDistanceBetween`)
   call `EnsureMapReady` (show if hidden + `WaitForMapReady`, which pumps messages, 15 s timeout)
   before `ExecuteScript`.
-- JS → Delphi messages (`click`, `rightclick`, `zoom_changed`, `response_value`, `map_ready`) are
+- Routing: every route goes through the JS `calcRouteEx(origin, destination, waypoints, optimize,
+  travelMode, showDirections)`, where a point is an address string or a `{lat, lng}` object
+  (`DoCalcRoute`, `WaypointToJS`); the old JS `calcRoute`/`routeByAddress` are kept for
+  compatibility. A failed request posts `route_error` → `OnRouteError`.
+- JS → Delphi messages (`click`, `rightclick`, `zoom_changed`, `response_value`, `map_ready`, `route_error`) are
   JSON strings sent with `window.chrome.webview.postMessage` and parsed in `HandleWebMessageEvent`;
   unknown messages go to `OnWebUnhandledMessageReceived`. User event handlers are called outside the
   parsing `try/except`, and `CustomWebMessageReceived` reports their exceptions with
